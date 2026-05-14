@@ -1,0 +1,185 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-1.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── EVENT ────────────────────────────────────────────────
+model Event {
+  id            String   @id @default(cuid())
+  slug          String   @unique             // URL-friendly identifier
+  ownerEmail    String
+  ownerPassword String                       // bcrypt hashed
+
+  // Couple info
+  brideName   String
+  groomName   String
+  tagline     String?
+
+  // Date / venue
+  eventDate   DateTime
+  venueName   String
+  venueAddress String
+  venueCity   String
+  venueCountry String   @default("Egypt")
+  mapLink     String?
+  latitude    Float?
+  longitude   Float?
+
+  // Story
+  storyChapters Json?    // JSON array of {icon, title, body}
+
+  // Theme & locale
+  theme       Theme    @default(ELEGANT)
+  locale      Locale   @default(EN)
+
+  // Flow config (JSON describing screen order + questions)
+  flowConfig  Json?
+
+  // Status
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  guests      Guest[]
+  memories    Memory[]
+  analytics   EventAnalytics?
+
+  @@index([slug])
+  @@index([ownerEmail])
+}
+
+// ─── GUEST ────────────────────────────────────────────────
+model Guest {
+  id          String   @id @default(cuid())
+  eventId     String
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  name        String
+  email       String?
+  phone       String?
+  relation    GuestRelation @default(FRIEND)
+  language    Locale        @default(EN)
+
+  // Personalisation
+  inviteToken String   @unique @default(cuid())
+  customMessage String?
+  customGreeting String?
+
+  // Tracking
+  firstViewedAt DateTime?
+  lastViewedAt  DateTime?
+  viewCount     Int       @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rsvp        Rsvp?
+  screenEvents ScreenEvent[]
+
+  @@index([eventId])
+  @@index([inviteToken])
+}
+
+// ─── RSVP ─────────────────────────────────────────────────
+model Rsvp {
+  id        String     @id @default(cuid())
+  guestId   String     @unique
+  guest     Guest      @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  response  RsvpResponse
+  message   String?      // optional personal note from guest
+  plusOne   Boolean      @default(false)
+  plusOneName String?
+
+  submittedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([guestId])
+}
+
+// ─── SCREEN EVENT (analytics) ─────────────────────────────
+model ScreenEvent {
+  id        String   @id @default(cuid())
+  guestId   String?
+  guest     Guest?   @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  eventId   String
+
+  screenId  String
+  action    String   // "enter" | "exit" | "click"
+  metadata  Json?
+  durationMs Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([eventId])
+  @@index([guestId])
+  @@index([screenId])
+  @@index([eventId, action])    // speeds up getDropOffStats groupBy WHERE action='enter'
+  @@index([eventId, screenId])  // speeds up per-screen analytics queries
+}
+
+// ─── EVENT ANALYTICS (aggregated) ─────────────────────────
+model EventAnalytics {
+  id              String @id @default(cuid())
+  eventId         String @unique
+  event           Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  totalInvitesSent  Int @default(0)
+  totalViews        Int @default(0)
+  uniqueViews       Int @default(0)
+  totalRsvpYes      Int @default(0)
+  totalRsvpNo       Int @default(0)
+  totalRsvpMaybe    Int @default(0)
+  avgCompletionRate Float @default(0)
+
+  // Drop-off per screen stored as JSON: { "s-hook": 0.95, "s-game": 0.78, ... }
+  dropOffByScreen   Json?
+
+  updatedAt DateTime @updatedAt
+}
+
+// ─── MEMORY (couple photos/moments) ───────────────────────
+model Memory {
+  id        String   @id @default(cuid())
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  caption   String
+  imageUrl  String?
+  icon      String?
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([eventId])
+}
+
+// ─── ENUMS ────────────────────────────────────────────────
+enum Theme {
+  ELEGANT
+  MODERN
+  MINIMAL
+  ARABIC
+}
+
+enum Locale {
+  EN
+  AR
+}
+
+enum RsvpResponse {
+  YES
+  NO
+  MAYBE
+}
+
+enum GuestRelation {
+  FAMILY
+  FRIEND
+  COLLEAGUE
+  OTHER
+}
